@@ -29,6 +29,5 @@ dependencies {
 
 escrow_ignore {
     'bridge/*.lua',
-    'config.lua',
-    'core/*.lua'
+    'config.lua'
 }

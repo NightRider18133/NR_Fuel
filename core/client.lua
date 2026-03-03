@@ -6,6 +6,7 @@ local fuelRope = nil
 local targetPump = nil
 local pendingFuelAmount = nil
 local awaitingReturn = false
+local fuelingCompleted = false
 local StartFuelingProcess
 
 function GetFuel(vehicle)
@@ -104,10 +105,9 @@ CreateThread(function()
             {
                 name = 'fuel_pump',
                 icon = 'fas fa-gas-pump',
-                label = 'Refuel Vehicle',
+                label = 'Gas Station',
                 canInteract = function(entity, distance, coords, name)
-                    local vehicle = GetVehiclePedIsIn(PlayerPedId(), true)
-                    return vehicle ~= 0 and not isFueling
+                    return not isFueling
                 end,
                 onSelect = function(data)
                     OpenFuelMenu(data.entity)
@@ -118,7 +118,7 @@ CreateThread(function()
                 icon = 'fas fa-hand-holding',
                 label = 'Return Nozzle',
                 canInteract = function(entity, distance, coords, name)
-                    return awaitingReturn and holdingNozzle
+                    return holdingNozzle
                 end,
                 onSelect = function(data)
                     ReturnNozzleToPump()
@@ -175,17 +175,52 @@ end
 
 function OpenFuelMenu(pumpEntity)
     local vehicle = GetVehiclePedIsIn(PlayerPedId(), true)
+    local jerryCanCost = math.ceil(Config.JerryCanCapacity * Config.FuelPrice)
+
+    targetPump = pumpEntity
+
+    -- Only count the vehicle if it's actually near the pump
+    if vehicle ~= 0 then
+        local vehCoords = GetEntityCoords(vehicle)
+        local pumpCoords = GetEntityCoords(pumpEntity)
+        if #(vehCoords - pumpCoords) > Config.MaxNozzleDistance then
+            vehicle = 0
+        end
+    end
+
     if vehicle == 0 then
-        lib.notify({ title = 'Error', description = 'You must be in a vehicle', type = 'error' })
+        local menuOptions = {
+            {
+                title = 'Buy Jerry Can (Cash)',
+                description = 'Cost: $' .. jerryCanCost .. ' (Includes ' .. Config.JerryCanCapacity .. 'L fuel)',
+                icon = 'gas-pump',
+                onSelect = function()
+                    TriggerServerEvent('ox_fuel:purchaseJerryCan', 'cash')
+                end
+            },
+            {
+                title = 'Buy Jerry Can (Bank)',
+                description = 'Cost: $' .. jerryCanCost .. ' (Includes ' .. Config.JerryCanCapacity .. 'L fuel)',
+                icon = 'gas-pump',
+                onSelect = function()
+                    TriggerServerEvent('ox_fuel:purchaseJerryCan', 'bank')
+                end
+            }
+        }
+
+        lib.registerContext({
+            id = 'fuel_menu',
+            title = 'Gas Station',
+            options = menuOptions
+        })
+        lib.showContext('fuel_menu')
         return
     end
 
     local currentFuelLevel = GetFuel(vehicle)
     local fuelNeeded = Config.MaxFuel - currentFuelLevel
     local totalCost = math.ceil(fuelNeeded * Config.FuelPrice)
-    local jerryCanCost = math.ceil(Config.JerryCanCapacity * Config.FuelPrice)
 
-    targetPump = pumpEntity
     nozzleVehicle = vehicle
 
     lib.callback('ox_fuel:checkFreeFuel', false, function(hasFreeFuel)
@@ -350,6 +385,7 @@ function CleanupNozzle()
 
     holdingNozzle = false
     awaitingReturn = false
+    fuelingCompleted = false
     nozzleVehicle = nil
     targetPump = nil
     pendingFuelAmount = nil
@@ -389,10 +425,13 @@ function InsertNozzleAndFuel(vehicle)
 
     if success then
         SetFuel(vehicle, targetFuel)
+        fuelingCompleted = true
+        TriggerServerEvent('ox_fuel:fuelingDone')
         lib.notify({ title = 'Success', description = 'Vehicle refueled successfully!', type = 'success' })
         awaitingReturn = true
     else
         lib.notify({ title = 'Cancelled', description = 'Refueling cancelled', type = 'error' })
+        TriggerServerEvent('ox_fuel:refundFuel')
         CleanupNozzle()
         isFueling = false
     end
@@ -406,6 +445,9 @@ end
 
 function ReturnNozzleToPump()
     lib.hideTextUI()
+    if not fuelingCompleted then
+        TriggerServerEvent('ox_fuel:refundFuel')
+    end
     CleanupNozzle()
     isFueling = false
 end

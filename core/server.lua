@@ -19,6 +19,8 @@ lib.callback.register('ox_fuel:checkFreeFuel', function(source)
     return false
 end)
 
+local pendingPurchases = {}
+
 local function ProcessPayment(src, paymentType, cost, reason)
     if customPaymentMethod then
         return customPaymentMethod(src, cost)
@@ -36,6 +38,7 @@ lib.callback.register('ox_fuel:purchaseFuel', function(source, paymentType, fuel
     local cost = math.ceil(fuelAmount * Config.FuelPrice)
 
     if ProcessPayment(src, paymentType, cost, 'fuel-purchase') then
+        pendingPurchases[src] = { paymentType = paymentType, cost = cost }
         lib.notify(src, {
             title = 'Payment Successful',
             description = 'Paid $' .. cost .. ' for ' .. math.ceil(fuelAmount) .. 'L of fuel',
@@ -105,4 +108,27 @@ RegisterNetEvent('ox_fuel:removeEmptyJerryCan', function(slot)
     if type(slot) ~= 'number' then return end
 
     InvRemoveItem(src, 'WEAPON_PETROLCAN', 1, slot)
+end)
+
+RegisterNetEvent('ox_fuel:fuelingDone', function()
+    pendingPurchases[source] = nil
+end)
+
+RegisterNetEvent('ox_fuel:refundFuel', function()
+    local src = source
+    local pending = pendingPurchases[src]
+    if not pending then return end
+
+    AddMoney(src, pending.paymentType, pending.cost, 'fuel-refund')
+    pendingPurchases[src] = nil
+
+    lib.notify(src, {
+        title = 'Refund',
+        description = 'Refunded $' .. pending.cost,
+        type = 'success'
+    })
+end)
+
+AddEventHandler('playerDropped', function()
+    pendingPurchases[source] = nil
 end)
